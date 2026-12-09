@@ -3,10 +3,8 @@ package com.ylports.mother3recomp;
 import android.util.Log;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Date;
@@ -32,7 +30,7 @@ final class SuspendBackups {
     static final int NO_SAVE = -1;
 
     private static String stem(String romFile) {
-        return romFile.contains(".") ? romFile.substring(0, romFile.lastIndexOf('.')) : romFile;
+        return AppFiles.stem(romFile);
     }
 
     static void keep(File filesDir, String romFile) {
@@ -104,7 +102,7 @@ final class SuspendBackups {
         File marker = new File(filesDir, "roms/" + stem + ".suspend.pending");
         if (!marker.isFile()) return;
         try {
-            String[] fields = new String(readAll(marker), java.nio.charset.StandardCharsets.US_ASCII)
+            String[] fields = new String(AppFiles.readAll(marker), StandardCharsets.US_ASCII)
                 .trim().split("\\s+");
             if (fields.length != 1 || fields[0].isEmpty()) return;  // already fingerprinted
             writeMarker(filesDir, stem, fields[0]);
@@ -116,38 +114,14 @@ final class SuspendBackups {
     /** The engine's suspend marker: the frame, then the battery save's SHA-1 ("missing" without one). */
     private static void writeMarker(File filesDir, String stem, String frame) throws IOException {
         File save = new File(filesDir, "roms/" + stem + ".sav");
-        String battery;
+        String battery = "missing";
         if (save.isFile()) {
-            try {
-                byte[] digest = java.security.MessageDigest.getInstance("SHA-1").digest(readAll(save));
-                StringBuilder hex = new StringBuilder();
-                for (byte b : digest) hex.append(String.format(Locale.US, "%02x", b & 0xff));
-                battery = hex.toString();
-            } catch (java.security.NoSuchAlgorithmException e) {
-                throw new IOException(e);
-            }
-        } else {
-            battery = "missing";
+            battery = AppFiles.sha1(save);
+            if (battery == null) throw new IOException("cannot read " + save);
         }
         File marker = new File(filesDir, "roms/" + stem + ".suspend.pending");
-        File temp = new File(marker.getPath() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(temp)) {
-            out.write((frame + "\n" + battery + "\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-            out.getFD().sync();
-        }
-        if (!temp.renameTo(marker)) {
-            temp.delete();
-            throw new IOException("cannot write " + marker);
-        }
-    }
-
-    private static byte[] readAll(File file) throws IOException {
-        try (InputStream in = new FileInputStream(file)) {
-            java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-            byte[] buffer = new byte[64 << 10];
-            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
-            return out.toByteArray();
-        }
+        AppFiles.writeAtomically(marker,
+            (frame + "\n" + battery + "\n").getBytes(StandardCharsets.US_ASCII));
     }
 
     /**
@@ -178,16 +152,6 @@ final class SuspendBackups {
     }
 
     private static void copyAtomically(File from, File to) throws IOException {
-        File temp = new File(to.getPath() + ".tmp");
-        try (InputStream in = new FileInputStream(from);
-             FileOutputStream out = new FileOutputStream(temp)) {
-            byte[] buffer = new byte[64 << 10];
-            for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
-            out.getFD().sync();
-        }
-        if (!temp.renameTo(to)) {
-            temp.delete();
-            throw new IOException("cannot write " + to);
-        }
+        AppFiles.copyAtomically(from, to);
     }
 }

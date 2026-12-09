@@ -21,7 +21,7 @@ final class LegacyFiles {
     private LegacyFiles() {}
 
     static void migrate(File filesDir, String romFile) {
-        String stem = romFile.contains(".") ? romFile.substring(0, romFile.lastIndexOf('.')) : romFile;
+        String stem = AppFiles.stem(romFile);
         if (stem.equals(OLD_STEM)) return;
         File roms = new File(filesDir, "roms");
         move(roms, stem, ".gba");
